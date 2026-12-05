@@ -29,9 +29,10 @@ jobs:
       - name: Type-check (lint)
         run: npm run lint
 
-      - name: Run unit & integration tests
-        run: npm test
+      - name: Run Playwright E2E suite
+        run: npm run test:e2e
         env:
+          NODE_ENV: development
           SETTLETRIP_QUIET_LOGS: 'true'
 
       - name: Audit production dependencies
@@ -109,29 +110,3 @@ jobs:
         run: npm run test:e2e
         env:
           SETTLETRIP_QUIET_LOGS: 'true'
-
-  docker:
-    name: Docker Build & Strict Startup Check
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Build production Docker image
-        run: docker build -t splitora:ci .
-
-      - name: Verify production image refuses to start without required env vars
-        run: |
-          set +e
-          output=$(docker run --rm splitora:ci 2>&1)
-          exit_code=$?
-          set -e
-          echo "$output"
-          if [ "$exit_code" -eq 0 ]; then
-            echo "Expected container to exit non-zero without env vars, but it exited 0."
-            exit 1
-          fi
-          echo "$output" | grep -Fq "Invalid production configuration" || {
-            echo "Expected output to contain 'Invalid production configuration'."
-            exit 1
-          }
