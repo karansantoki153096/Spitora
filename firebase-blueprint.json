@@ -1,0 +1,365 @@
+{
+  "entities": {
+    "TripInvite": {
+      "title": "TripInvite",
+      "description": "Shareable invite metadata for a SettleTrip group trip (contains no PII).",
+      "type": "object",
+      "properties": {
+        "inviteCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Opaque secret invite code matching the document ID."
+        },
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Stable SettleTrip trip identifier."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the trip owner."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the trip organizer."
+        },
+        "tripName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Name of the shared trip."
+        },
+        "destination": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional trip destination label."
+        },
+        "defaultRole": {
+          "type": "string",
+          "enum": ["editor", "viewer"],
+          "description": "Role assigned by the link sender to new joiners."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "revoked"],
+          "description": "Invite lifecycle state. Revoked is terminal."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the invite was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest invite update."
+        }
+      },
+      "required": [
+        "inviteCode",
+        "tripId",
+        "ownerUid",
+        "ownerName",
+        "tripName",
+        "destination",
+        "defaultRole",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InviteJoiner": {
+      "title": "InviteJoiner",
+      "description": "Non-PII membership join record written by an authenticated user who joins via invite link.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the joining user (matches document ID)."
+        },
+        "appUserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "SettleTrip application user ID for member linking."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the parent trip invite owner (or 'pending' before owner sync)."
+        },
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Trip ID copied from the parent TripInvite."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name shown in the trip Members list."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["editor", "viewer"],
+          "description": "Role assigned from the parent TripInvite defaultRole."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the user joined."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "uid",
+        "appUserId",
+        "ownerUid",
+        "tripId",
+        "displayName",
+        "role",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "TripRoster": {
+      "title": "TripRoster",
+      "description": "Authoritative non-PII trip member roster synced in real time across owner and all trip members.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Stable SettleTrip trip identifier matching the document ID."
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Active invite code associated with this trip."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the trip owner."
+        },
+        "tripName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Name of the shared trip."
+        },
+        "defaultRole": {
+          "type": "string",
+          "enum": ["editor", "viewer"],
+          "description": "Current default role for invite link joiners."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list (max 100) of Firebase Auth UIDs authorized to read this roster and trip data."
+        },
+        "editorUids": {
+          "type": "array",
+          "description": "Bounded list (max 100) of Firebase Auth UIDs with Owner/Editor write permissions."
+        },
+        "members": {
+          "type": "array",
+          "description": "Bounded list (max 100) of non-PII member summary maps ({ id, uid, appUserId, name, role })."
+        },
+        "version": {
+          "type": "integer",
+          "description": "Monotonic trip version counter."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the roster was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest roster sync."
+        }
+      },
+      "required": [
+        "tripId",
+        "inviteCode",
+        "ownerUid",
+        "tripName",
+        "defaultRole",
+        "memberUids",
+        "members",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudExpense": {
+      "title": "CloudExpense",
+      "description": "Non-PII shared trip expense synced across devices under /tripRosters/{tripId}/expenses.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 8 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "paidByMemberId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "splitMode": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "participantIds": { "type": "array", "description": "Bounded list (max 100) of member IDs." },
+        "shares": { "type": "array", "description": "Bounded list (max 100) of share maps." },
+        "date": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "deleted": { "type": "boolean" },
+        "updatedAtIso": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "tripId",
+        "authorUid",
+        "description",
+        "amount",
+        "currency",
+        "category",
+        "paidByMemberId",
+        "splitMode",
+        "participantIds",
+        "shares",
+        "date",
+        "notes",
+        "deleted",
+        "updatedAtIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudSettlement": {
+      "title": "CloudSettlement",
+      "description": "Non-PII shared trip settlement synced across devices under /tripRosters/{tripId}/settlements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromMemberId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toMemberId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "transactionRef": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["completed", "pending", "voided"] },
+        "note": { "type": "string", "maxLength": 500 },
+        "recordedByName": { "type": "string", "maxLength": 80 },
+        "voidReason": { "type": "string", "maxLength": 240 },
+        "createdAtIso": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "updatedAtIso": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "tripId",
+        "authorUid",
+        "fromMemberId",
+        "toMemberId",
+        "amount",
+        "method",
+        "transactionRef",
+        "status",
+        "note",
+        "recordedByName",
+        "voidReason",
+        "createdAtIso",
+        "updatedAtIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudChatMessage": {
+      "title": "CloudChatMessage",
+      "description": "Non-PII trip chat message synced across devices under /tripRosters/{tripId}/chatMessages.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUserId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "pinned": { "type": "boolean" },
+        "deleted": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "tripId",
+        "authorUid",
+        "authorUserId",
+        "authorName",
+        "body",
+        "pinned",
+        "deleted",
+        "createdAtIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/tripInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/TripInvite" },
+      "description": "Non-PII trip invite records created and managed by trip owners."
+    },
+    "/tripInvites/{inviteCode}/joiners/{joinerUid}": {
+      "schema": { "$ref": "#/entities/InviteJoiner" },
+      "description": "Verified join records written by invited members and observed in real time by the link sender."
+    },
+    "/tripRosters/{tripId}": {
+      "schema": { "$ref": "#/entities/TripRoster" },
+      "description": "Authoritative trip member roster synced in real time across the owner and all invited members."
+    },
+    "/tripRosters/{tripId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/CloudExpense" },
+      "description": "Shared non-PII trip expenses synced in real time across trip participants."
+    },
+    "/tripRosters/{tripId}/settlements/{settlementId}": {
+      "schema": { "$ref": "#/entities/CloudSettlement" },
+      "description": "Shared non-PII trip settlements synced in real time across trip participants."
+    },
+    "/tripRosters/{tripId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/CloudChatMessage" },
+      "description": "Shared non-PII trip chat messages synced in real time across trip participants."
+    }
+  }
+}

@@ -1,0 +1,10 @@
+node_modules
+dist
+dev-dist
+.env*
+data/
+.git
+.aistudio/
+.playwright-cli/
+coverage/
+*.log

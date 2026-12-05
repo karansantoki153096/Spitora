@@ -1,0 +1,137 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, Test, Audit & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check (lint)
+        run: npm run lint
+
+      - name: Run unit & integration tests
+        run: npm test
+        env:
+          SETTLETRIP_QUIET_LOGS: 'true'
+
+      - name: Audit production dependencies
+        run: npm run audit
+
+      - name: Build production bundle
+        run: npm run build
+
+  postgres:
+    name: PostgreSQL Migrations & Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: settletrip
+          POSTGRES_PASSWORD: settletrip_ci_password
+          POSTGRES_DB: settletrip_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U settletrip -d settletrip_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgres://settletrip:settletrip_ci_password@127.0.0.1:5432/settletrip_test
+      SETTLETRIP_QUIET_LOGS: 'true'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply PostgreSQL migrations (clean database)
+        run: npm run db:migrate
+
+      - name: Verify PostgreSQL migrations are idempotent (second run)
+        run: npm run db:migrate
+
+      - name: Run PostgreSQL integration tests
+        run: npx tsx --test server/postgres.integration.test.ts server/migrations.test.ts server/health.test.ts
+
+  e2e:
+    name: Playwright E2E Suite
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Run Playwright E2E suite
+        run: npm run test:e2e
+        env:
+          SETTLETRIP_QUIET_LOGS: 'true'
+
+  docker:
+    name: Docker Build & Strict Startup Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build production Docker image
+        run: docker build -t splitora:ci .
+
+      - name: Verify production image refuses to start without required env vars
+        run: |
+          set +e
+          output=$(docker run --rm splitora:ci 2>&1)
+          exit_code=$?
+          set -e
+          echo "$output"
+          if [ "$exit_code" -eq 0 ]; then
+            echo "Expected container to exit non-zero without env vars, but it exited 0."
+            exit 1
+          fi
+          echo "$output" | grep -Fq "Invalid production configuration" || {
+            echo "Expected output to contain 'Invalid production configuration'."
+            exit 1
+          }

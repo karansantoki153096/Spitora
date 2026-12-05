@@ -1,0 +1,10 @@
+{
+  "name": "SettleTrip",
+  "description": "Group trip expense manager with automatic balance calculation, member contact directory, and manual settlement tracking.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
