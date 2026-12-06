@@ -160,7 +160,7 @@ async function runE2E() {
     await alicePage.locator('text=Alps E2E Trip >> visible=true').first().waitFor({ state: 'visible', timeout: 10000 });
 
     // Add two members (Alice & Bob) so there's a real balance to settle
-    await alicePage.getByRole('button', { name: /members & contacts/i }).first().click();
+    await alicePage.getByRole('button', { name: /^members/i }).first().click();
     await alicePage.getByRole('button', { name: /add member/i }).first().click();
     await alicePage.locator('#member-name').waitFor({ state: 'visible', timeout: 10000 });
     await alicePage.locator('#member-name').fill('Alice E2E');
