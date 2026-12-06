@@ -52,7 +52,7 @@ async function signupUser(
   user: { name: string; email: string; phone: string; password: string },
   inviteUrl?: string
 ) {
-  await page.goto(inviteUrl ?? `${baseUrl}/signup`, { waitUntil: 'networkidle' });
+  await page.goto(inviteUrl ?? `${baseUrl}/signup`, { waitUntil: 'domcontentloaded' });
   const createTab = page.getByRole('button', { name: /create an account|sign up/i }).first();
   if (await createTab.isVisible().catch(() => false)) {
     const nameVisible = await page.locator('#auth-name').isVisible().catch(() => false);
@@ -235,7 +235,7 @@ async function runE2E() {
     // Reconnect and verify sync persists across reload
     await aliceCtx.setOffline(false);
     await alicePage.waitForTimeout(1800);
-    await alicePage.reload({ waitUntil: 'networkidle' });
+    await alicePage.reload({ waitUntil: 'domcontentloaded' });
     await alicePage.getByRole('button', { name: /^expenses/i }).first().click();
     await alicePage.locator('text=Offline Espresso >> visible=true').first().waitFor({ state: 'visible', timeout: 15000 });
     console.log('  PASS: Journey 2 complete (offline expense synced after reconnect)');
