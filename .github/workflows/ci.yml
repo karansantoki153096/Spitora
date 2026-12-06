@@ -104,3 +104,4 @@ jobs:
         run: npm run test:e2e
         env:
           SETTLETRIP_QUIET_LOGS: 'true'
+          STRICT_PRODUCTION_CONFIG: 'false'
