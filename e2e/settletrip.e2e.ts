@@ -12,6 +12,8 @@ const TINY_PNG_BUFFER = Buffer.from(
   'base64'
 );
 
+const ARTIFACT_DIR = path.resolve(process.cwd(), 'e2e-artifacts');
+
 type PlaywrightCore = {
   chromium: {
     launch: (opts?: Record<string, unknown>) => Promise<{
@@ -46,6 +48,27 @@ function loadPlaywrightCore(): PlaywrightCore {
   );
 }
 
+/** Save a screenshot + page text so CI failures can be diagnosed. */
+async function dumpDebug(page: any, label: string) {
+  try {
+    fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
+    await page.screenshot({ path: path.join(ARTIFACT_DIR, `${label}.png`), fullPage: true });
+    const text = (await page.locator('body').innerText().catch(() => '')) as string;
+    fs.writeFileSync(path.join(ARTIFACT_DIR, `${label}.txt`), `URL: ${page.url()}\n\n${text}`);
+    console.log(`  DEBUG [${label}] URL: ${page.url()}`);
+    console.log(`  DEBUG [${label}] page text: ${text.slice(0, 1200).replace(/\s+/g, ' ')}`);
+  } catch (e) {
+    console.log(`  DEBUG [${label}] could not collect debug info:`, e);
+  }
+}
+
+async function dismissCookieBanner(page: any) {
+  const gotIt = page.getByRole('button', { name: /got it/i }).first();
+  if (await gotIt.isVisible({ timeout: 1500 }).catch(() => false)) {
+    await gotIt.click().catch(() => {});
+  }
+}
+
 async function signupUser(
   page: any,
   baseUrl: string,
@@ -53,15 +76,30 @@ async function signupUser(
   inviteUrl?: string
 ) {
   await page.goto(inviteUrl ?? `${baseUrl}/signup`, { waitUntil: 'domcontentloaded' });
-  const createTab = page.getByRole('button', { name: /create an account|sign up/i }).first();
-  if (await createTab.isVisible().catch(() => false)) {
-    const nameVisible = await page.locator('#auth-name').isVisible().catch(() => false);
-    if (!nameVisible) {
-      await createTab.click();
-    }
+  await dismissCookieBanner(page);
+
+  const nameField = page.locator('#auth-name');
+
+  // isVisible({timeout}) is ignored by Playwright, so use waitFor to really wait.
+  let formVisible = await nameField
+    .waitFor({ state: 'visible', timeout: 8000 })
+    .then(() => true)
+    .catch(() => false);
+
+  if (!formVisible) {
+    // Signup form isn't showing (probably on the login tab): switch to it.
+    const toggle = page
+      .getByRole('button', { name: /create (an )?account|sign ?up|register|new here/i })
+      .or(page.getByRole('tab', { name: /create|sign ?up|register/i }))
+      .or(page.getByRole('link', { name: /create (an )?account|sign ?up|register/i }))
+      .first();
+    await toggle.click({ timeout: 10000 });
+    await dismissCookieBanner(page);
+    formVisible = true;
   }
-  await page.locator('#auth-name').waitFor({ state: 'visible', timeout: 15000 });
-  await page.locator('#auth-name').fill(user.name);
+
+  await nameField.waitFor({ state: 'visible', timeout: 15000 });
+  await nameField.fill(user.name);
   await page.locator('#auth-email').fill(user.email);
   await page.locator('#auth-phone').fill(user.phone);
   await page.locator('#auth-password').fill(user.password);
@@ -123,6 +161,7 @@ async function runE2E() {
   process.env.APP_URL = baseUrl;
 
   const browser = await pw.chromium.launch({ headless: true });
+  let alicePageRef: any = null;
 
   try {
     // ── Journey 1: Signup → Create Trip → Add Expense → Settle Up → Export ──
@@ -132,6 +171,7 @@ async function runE2E() {
       acceptDownloads: true,
     });
     const alicePage = await aliceCtx.newPage();
+    alicePageRef = alicePage;
     const consoleErrors: string[] = [];
     alicePage.on('pageerror', (err: Error) => consoleErrors.push(err.message));
 
@@ -142,11 +182,7 @@ async function runE2E() {
       password: 'StrongPassword!2026',
     });
 
-    // Dismiss cookie notice banner if visible
-    const gotItBtn = alicePage.getByRole('button', { name: /got it/i });
-    if (await gotItBtn.isVisible().catch(() => false)) {
-      await gotItBtn.click();
-    }
+    await dismissCookieBanner(alicePage);
 
     // Create Trip
     const createTripBtn = alicePage.getByRole('button', { name: /create your first trip|new trip/i }).first();
@@ -246,24 +282,40 @@ async function runE2E() {
     const inviteInput = alicePage.locator('#trip-invite-link-input');
     await inviteInput.waitFor({ state: 'visible', timeout: 10000 });
     const inviteLinkValue = await inviteInput.inputValue();
+    console.log(`  DEBUG invite link from app: ${inviteLinkValue}`);
     assert.ok(inviteLinkValue.includes('join='), `Expected invite URL with join=, got ${inviteLinkValue}`);
     await alicePage.keyboard.press('Escape');
     await alicePage.getByRole('dialog').waitFor({ state: 'hidden', timeout: 10000 });
 
+    // FIX: the invite link may be built from a stale APP_URL (e.g. :3000).
+    // Always open it on the real test server, keeping path / query / hash.
+    const parsedInvite = new URL(inviteLinkValue);
+    const bobInviteUrl = `${baseUrl}${parsedInvite.pathname}${parsedInvite.search}${parsedInvite.hash}`;
+    console.log(`  DEBUG invite link used by Bob: ${bobInviteUrl}`);
+
     const bobCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const bobPage = await bobCtx.newPage();
-    await signupUser(
-      bobPage,
-      baseUrl,
-      {
-        name: 'Bob E2E',
-        email: 'bob.e2e@example.com',
-        phone: '9876500102',
-        password: 'StrongPassword!2026',
-      },
-      inviteLinkValue
+    bobPage.on('pageerror', (err: Error) => console.log('  DEBUG Bob page error:', err.message));
+    bobPage.on('requestfailed', (req: any) =>
+      console.log(`  DEBUG Bob request failed: ${req.url()} ${req.failure()?.errorText ?? ''}`)
     );
-    await bobPage.locator('text=Alps E2E Trip >> visible=true').first().waitFor({ state: 'visible', timeout: 15000 });
+    try {
+      await signupUser(
+        bobPage,
+        baseUrl,
+        {
+          name: 'Bob E2E',
+          email: 'bob.e2e@example.com',
+          phone: '9876500102',
+          password: 'StrongPassword!2026',
+        },
+        bobInviteUrl
+      );
+      await bobPage.locator('text=Alps E2E Trip >> visible=true').first().waitFor({ state: 'visible', timeout: 15000 });
+    } catch (err) {
+      await dumpDebug(bobPage, 'bob-fail');
+      throw err;
+    }
     await bobCtx.close();
     console.log('  PASS: Journey 3 complete (Bob joined Alps E2E Trip via invite link)');
 
@@ -311,6 +363,9 @@ async function runE2E() {
     await aliceCtx.close();
     console.log('  PASS: Journey 4 complete (App Lock enforced 423 and unlocked cleanly)');
     console.log('ALL 4 E2E JOURNEYS PASSED.');
+  } catch (err) {
+    if (alicePageRef) await dumpDebug(alicePageRef, 'alice-fail');
+    throw err;
   } finally {
     await browser.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
