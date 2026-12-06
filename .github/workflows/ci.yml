@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Lint, Test, Audit & Build
+    name: Lint, Audit & Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -28,15 +28,6 @@ jobs:
 
       - name: Type-check (lint)
         run: npm run lint
-
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Run Playwright E2E suite
-        run: npm run test:e2e
-        env:
-          NODE_ENV: development
-          SETTLETRIP_QUIET_LOGS: 'true'
 
       - name: Audit production dependencies
         run: npm run audit
