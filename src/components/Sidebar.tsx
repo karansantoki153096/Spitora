@@ -1,331 +1,776 @@
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import { createRequire } from 'node:module';
-import os from 'node:os';
-import path from 'node:path';
-import type { AddressInfo } from 'node:net';
-import { createApp } from '../server.ts';
+import { useState } from 'react';
+import {
+  ArrowLeftRight,
+  BookOpen,
+  Compass,
+  Globe,
+  Headphones,
+  History,
+  LayoutDashboard,
+  Link2,
+  Lock,
+  LogOut,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PieChart,
+  Plus,
+  Receipt,
+  Settings,
+  Sun,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import { motion } from 'motion/react';
+import type { ActiveTab, PublicUser, ThemePreference, Trip } from '../types/trip.ts';
+import { useI18n } from '../context/I18nContext.tsx';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { HeartPopButton } from './HeartPopButton.tsx';
+import { LanguageSelector } from './LanguageSelector.tsx';
+import { PWAInstallButton } from './PWAInstallButton.tsx';
+import { SplitoraIcon, SplitoraWordmark } from './SplitoraLogo.tsx';
+import { UserAvatar } from './UserAvatar.tsx';
 
-const TINY_PNG_BUFFER = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-  'base64'
-);
+interface SidebarProps {
+  user: PublicUser;
+  trips: Trip[];
+  activeTripId: string;
+  activeTab: ActiveTab;
+  favoriteTripIds?: string[];
+  mobileOpen: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
+  themePreference?: ThemePreference;
+  onToggleTheme?: () => void;
+  onCloseMobile: () => void;
+  onSelectTrip: (tripId: string) => void;
+  onToggleFavoriteTrip?: (tripId: string) => void;
+  onDeleteTrip: (tripId: string) => Promise<void>;
+  onLeaveTrip?: (tripId: string) => Promise<void>;
+  onSelectTab: (tab: ActiveTab) => void;
+  onOpenNewTrip: () => void;
+  onOpenJoinTrip: () => void;
+  onOpenAccountSettings: () => void;
+  onOpenSupport: () => void;
+  onOpenHelp?: () => void;
+  onOpenLegal?: (tab: 'terms' | 'privacy' | 'cookies') => void;
+  onLockNow: () => void;
+  onLogout: () => void;
+  unsettledCount: number;
+  memberCount: number;
+  expenseCount: number;
+  activityCount?: number;
+}
 
-type PlaywrightCore = {
-  chromium: {
-    launch: (opts?: Record<string, unknown>) => Promise<{
-      newContext: (opts?: Record<string, unknown>) => Promise<{
-        newPage: () => Promise<any>;
-        setOffline: (offline: boolean) => Promise<void>;
-        close: () => Promise<void>;
-      }>;
-      close: () => Promise<void>;
-    }>;
-  };
-};
+export function Sidebar({
+  user,
+  trips,
+  activeTripId,
+  activeTab,
+  favoriteTripIds = [],
+  mobileOpen,
+  collapsed = false,
+  onToggleCollapse,
+  themePreference,
+  onToggleTheme,
+  onCloseMobile,
+  onSelectTrip,
+  onToggleFavoriteTrip,
+  onDeleteTrip,
+  onLeaveTrip,
+  onSelectTab,
+  onOpenNewTrip,
+  onOpenJoinTrip,
+  onOpenAccountSettings,
+  onOpenSupport,
+  onOpenHelp,
+  onOpenLegal,
+  onLockNow,
+  onLogout,
+  unsettledCount,
+  memberCount,
+  expenseCount,
+  activityCount = 0,
+}: SidebarProps) {
+  const { t } = useI18n();
+  const [tripToDelete, setTripToDelete] = useState<Trip | null>(null);
+  const [tripToLeave, setTripToLeave] = useState<Trip | null>(null);
 
-function loadPlaywrightCore(): PlaywrightCore {
-  const req = createRequire(import.meta.url);
-  const candidates = [
-    '@playwright/test',
-    'playwright',
-    'playwright-core',
-    '/usr/local/share/bun-global/node_modules/@playwright/cli/node_modules/playwright-core',
-    '/usr/local/share/bun-global/node_modules/playwright-core',
+  const favoriteSet = new Set(favoriteTripIds);
+  const orderedTrips = [
+    ...trips.filter((trip) => favoriteSet.has(trip.id)),
+    ...trips.filter((trip) => !favoriteSet.has(trip.id)),
   ];
-  for (const candidate of candidates) {
-    try {
-      return req(candidate) as PlaywrightCore;
-    } catch {
-      // Try next candidate
-    }
-  }
-  throw new Error(
-    'Unable to load playwright or playwright-core. Install playwright or ensure playwright-cli is present.'
+
+  const workspaceNavItems: {
+    id: ActiveTab;
+    label: string;
+    icon: typeof LayoutDashboard;
+    count?: number;
+  }[] = [
+    { id: 'dashboard', label: t('nav.dashboard'), icon: Globe, count: trips.length },
+    { id: 'overview', label: t('nav.overview'), icon: LayoutDashboard },
+    { id: 'expenses', label: t('nav.expenses'), icon: Receipt, count: expenseCount },
+    { id: 'analytics', label: t('nav.analytics'), icon: PieChart },
+  ];
+
+  const groupNavItems: {
+    id: ActiveTab;
+    label: string;
+    icon: typeof LayoutDashboard;
+    count?: number;
+  }[] = [
+    { id: 'members', label: t('nav.members'), icon: Users, count: memberCount },
+    { id: 'settle', label: t('nav.settle'), icon: ArrowLeftRight, count: unsettledCount },
+    { id: 'activity', label: t('nav.activity'), icon: History, count: activityCount },
+  ];
+
+  const isDarkActive =
+    themePreference === 'dark' ||
+    (themePreference === 'system' &&
+      typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('dark'));
+
+  const renderNavButton = (
+    item: {
+      id: ActiveTab;
+      label: string;
+      icon: typeof LayoutDashboard;
+      count?: number;
+    },
+    isRail: boolean,
+    layoutGroup: string
+  ) => {
+    const Icon = item.icon;
+    const active = activeTab === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => {
+          onSelectTab(item.id);
+          onCloseMobile();
+        }}
+        title={isRail ? item.label : undefined}
+        aria-label={isRail ? item.label : undefined}
+        aria-current={active ? 'page' : undefined}
+        className={`relative flex items-center ${
+          isRail ? 'w-10 h-10 mx-auto justify-center px-0' : 'w-full justify-between px-3.5 min-h-[38px]'
+        } rounded-full text-[13.5px] font-medium transition-colors duration-150 glass-press ${
+          active
+            ? 'text-blue-600 dark:text-blue-400 font-semibold'
+            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-900/[0.045] dark:hover:bg-white/[0.07] hover:text-slate-900 dark:hover:text-white'
+        }`}
+      >
+        {active && (
+          <motion.span
+            layoutId={layoutGroup}
+            aria-hidden="true"
+            transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.8 }}
+            className="absolute inset-0 rounded-full liquid-glass-nav-oval overflow-hidden"
+          >
+            <span className="animate-nav-sheen absolute inset-0" />
+          </motion.span>
+        )}
+        <span
+          className={`relative z-10 flex items-center ${
+            isRail ? 'justify-center' : 'gap-2.5 truncate'
+          }`}
+        >
+          <Icon
+            className={`h-[17px] w-[17px] shrink-0 transition-transform duration-200 ${
+              active
+                ? 'text-blue-600 dark:text-blue-400 scale-[1.06]'
+                : 'text-slate-400 dark:text-slate-500'
+            }`}
+            strokeWidth={active ? 2.15 : 1.85}
+            aria-hidden="true"
+          />
+          {!isRail && <span className="truncate">{item.label}</span>}
+        </span>
+        {!isRail && typeof item.count === 'number' && (
+          <span
+            className={`relative z-10 text-xs font-mono tabular-nums ml-2 ${
+              active
+                ? 'text-blue-600 dark:text-blue-400 font-semibold'
+                : 'text-slate-400 dark:text-slate-500'
+            }`}
+          >
+            {item.count}
+          </span>
+        )}
+        {isRail && typeof item.count === 'number' && item.count > 0 && item.id === 'settle' && (
+          <span
+            data-testid="sidebar-rail-badge-settle"
+            aria-hidden="true"
+            className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-600 dark:bg-amber-500 text-white text-[9px] font-mono font-bold tabular-nums inline-flex items-center justify-center ring-2 ring-white dark:ring-zinc-900 shadow-xs"
+          >
+            {item.count > 9 ? '9+' : item.count}
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  const renderSidebarContent = (isDrawer: boolean) => {
+    const isRail = !isDrawer && collapsed;
+    const navPillId = isDrawer ? 'drawer-nav-pill' : 'sidebar-nav-pill';
+    const tripPillId = isDrawer ? 'drawer-trip-pill' : 'sidebar-trip-pill';
+
+    return (
+      <div
+        className={`flex h-full flex-col liquid-glass-sidebar overflow-hidden ${
+          isDrawer ? 'rounded-r-[28px]' : 'rounded-[28px]'
+        }`}
+      >
+        {/* Brand Header & Collapse / Close Control */}
+        <div
+          className={`flex items-center ${
+            isRail ? 'justify-center px-2' : 'justify-between gap-2 px-4'
+          } h-14 border-b border-black/[0.06] dark:border-white/[0.08] shrink-0`}
+        >
+          <div className={`flex items-center gap-2.5 min-w-0 ${isRail ? 'justify-center' : 'flex-1'}`}>
+            <button
+              type="button"
+              onClick={() => {
+                if (isRail && onToggleCollapse) {
+                  onToggleCollapse();
+                } else {
+                  onSelectTab('dashboard');
+                  onCloseMobile();
+                }
+              }}
+              aria-label={isRail ? 'Expand sidebar' : 'Splitora Home'}
+              title={isRail ? 'Expand sidebar' : 'All Trips Overview'}
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/95 dark:bg-zinc-900/95 ring-1 ring-slate-900/[0.08] dark:ring-white/[0.12] shadow-xs p-1 shrink-0 glass-press"
+            >
+              <SplitoraIcon className="h-full w-full" />
+            </button>
+            {!isRail && (
+              <SplitoraWordmark className="text-[16.5px] truncate" />
+            )}
+          </div>
+
+          {!isRail && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isDrawer && (
+                <div className="md:hidden">
+                  <LanguageSelector compact />
+                </div>
+              )}
+              {!isDrawer && onToggleCollapse && (
+                <button
+                  type="button"
+                  onClick={onToggleCollapse}
+                  data-testid="sidebar-collapse-btn"
+                  aria-label="Collapse sidebar"
+                  title="Collapse sidebar"
+                  className="h-8 w-8 inline-flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] hover:text-slate-900 dark:hover:text-white glass-press"
+                >
+                  <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+              {isDrawer && (
+                <button
+                  type="button"
+                  onClick={onCloseMobile}
+                  aria-label="Close navigation menu"
+                  className="h-9 w-9 -mr-1 inline-flex items-center justify-center rounded-full liquid-glass-btn text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white glass-press"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Collapsed Expand Trigger */}
+        {isRail && onToggleCollapse && (
+          <div className="px-2 pt-2.5 pb-1 flex justify-center shrink-0">
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              data-testid="sidebar-expand-btn"
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+              className="h-9 w-9 inline-flex items-center justify-center rounded-full liquid-glass-btn text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white glass-press"
+            >
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {/* Trip Selector Section */}
+        {!isRail ? (
+          <div className="p-3 border-b border-slate-900/[0.06] dark:border-white/[0.08]">
+            <div className="flex items-center justify-between mb-1.5 px-0.5">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                Trips
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenJoinTrip();
+                    onCloseMobile();
+                  }}
+                  className="inline-flex items-center gap-1 min-h-[28px] px-2.5 rounded-full text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] hover:text-slate-900 dark:hover:text-white whitespace-nowrap glass-press"
+                >
+                  <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Join
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenNewTrip();
+                    onCloseMobile();
+                  }}
+                  className="inline-flex items-center gap-1 min-h-[28px] px-2.5 rounded-full text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 whitespace-nowrap glass-press"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t('nav.newTrip')}
+                </button>
+              </div>
+            </div>
+            {orderedTrips.length === 0 ? (
+              <div className="px-3.5 py-3 rounded-2xl liquid-glass-subtle text-xs text-slate-500 dark:text-slate-400">
+                No trips created yet.
+              </div>
+            ) : (
+              <div className="space-y-1 max-h-40 overflow-y-auto pr-0.5">
+                {orderedTrips.map((trip) => {
+                  const isActive = trip.id === activeTripId;
+                  const isFav = favoriteSet.has(trip.id);
+                  const isShared = Boolean(trip.ownerId && trip.ownerId !== user.id);
+                  return (
+                    <div key={trip.id} className="relative flex items-center gap-1 group">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectTrip(trip.id);
+                          onCloseMobile();
+                        }}
+                        className={`relative flex-1 min-w-0 text-left px-3 py-2 pr-16 min-h-[48px] rounded-[20px] transition-colors duration-200 glass-press ${
+                          isActive
+                            ? 'text-white'
+                            : 'text-slate-700 dark:text-slate-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId={tripPillId}
+                            aria-hidden="true"
+                            transition={{ type: 'spring', stiffness: 340, damping: 30, mass: 0.82 }}
+                            className="absolute inset-0 rounded-[20px] liquid-glass-active-trip"
+                          />
+                        )}
+                        <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+                          {trip.coverImage ? (
+                            <span className="h-8 w-8 rounded-full overflow-hidden shrink-0 border border-white/25 bg-zinc-800 flex items-center justify-center relative">
+                              <img
+                                src={trip.coverImage}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover"
+                              />
+                              {trip.emoji && (
+                                <span
+                                  aria-hidden="true"
+                                  className="absolute inset-0 flex items-center justify-center bg-slate-950/30 text-xs leading-none"
+                                >
+                                  {trip.emoji}
+                                </span>
+                              )}
+                            </span>
+                          ) : trip.emoji ? (
+                            <span
+                              aria-hidden="true"
+                              className="h-8 w-8 rounded-lg bg-slate-900/[0.06] dark:bg-white/10 inline-flex items-center justify-center text-sm leading-none shrink-0"
+                            >
+                              {trip.emoji}
+                            </span>
+                          ) : null}
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[13.5px] font-semibold truncate leading-tight">
+                              {trip.name}
+                            </div>
+                            <div
+                              className={`text-[11px] truncate mt-0.5 tabular-nums ${
+                                isActive
+                                  ? 'text-slate-300 dark:text-slate-200/85'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {trip.closedAt ? 'Closed · ' : ''}
+                              {isShared ? 'Shared · ' : ''}
+                              {trip.members.length} {trip.members.length === 1 ? 'member' : 'members'} · {trip.expenses.length} {trip.expenses.length === 1 ? 'item' : 'items'}
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                      <div className="absolute right-1.5 z-10 flex items-center gap-0.5">
+                        {onToggleFavoriteTrip && (
+                          <HeartPopButton
+                            active={isFav}
+                            size="sm"
+                            label={`favorite for "${trip.name}"`}
+                            onToggle={() => onToggleFavoriteTrip(trip.id)}
+                            className={`!h-7 !w-7 !min-h-[28px] !min-w-[28px] !border-transparent !bg-transparent !shadow-none ${
+                              isActive
+                                ? '!text-white/80 hover:!text-white hover:!bg-white/15'
+                                : '!text-slate-400 hover:!text-rose-500 hover:!bg-rose-500/10'
+                            }`}
+                          />
+                        )}
+                        {isShared ? (
+                          onLeaveTrip && (
+                            <button
+                              type="button"
+                              onClick={() => setTripToLeave(trip)}
+                              aria-label={`Leave trip "${trip.name}"`}
+                              title={`Leave "${trip.name}"`}
+                              className={`h-7 w-7 inline-flex items-center justify-center rounded-lg transition-colors glass-press ${
+                                isActive
+                                  ? 'text-white/75 hover:text-white hover:bg-white/15'
+                                  : 'text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-500/10'
+                              }`}
+                            >
+                              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setTripToDelete(trip)}
+                            aria-label={`Delete trip "${trip.name}"`}
+                            title={`Delete "${trip.name}"`}
+                            className={`h-7 w-7 inline-flex items-center justify-center rounded-lg transition-colors glass-press ${
+                              isActive
+                                ? 'text-white/75 hover:text-white hover:bg-white/15'
+                                : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10'
+                            }`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="px-2 py-2.5 border-b border-slate-900/[0.06] dark:border-white/[0.08] flex flex-col items-center gap-1.5">
+            {orderedTrips.slice(0, 3).map((trip) => {
+              const isActive = trip.id === activeTripId;
+              return (
+                <button
+                  key={trip.id}
+                  type="button"
+                  onClick={() => onSelectTrip(trip.id)}
+                  title={trip.name}
+                  aria-label={`Switch to trip ${trip.name}`}
+                  className={`h-10 w-10 rounded-full flex items-center justify-center text-sm font-semibold transition-all duration-200 glass-press ${
+                    isActive
+                      ? 'liquid-glass-active-trip text-white'
+                      : 'liquid-glass-btn text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {trip.emoji || trip.name.slice(0, 1).toUpperCase()}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={onOpenNewTrip}
+              title={t('nav.newTrip')}
+              aria-label={t('nav.newTrip')}
+              className="h-10 w-10 rounded-full border border-dashed border-slate-300 dark:border-white/20 text-slate-600 dark:text-slate-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center justify-center glass-press"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {/* Primary Grouped Navigation */}
+        <nav
+          aria-label="Trip sections"
+          className={`flex-1 ${isRail ? 'px-2 py-2.5 space-y-1' : 'p-2.5 space-y-2.5'} overflow-y-auto`}
+        >
+          <div className="space-y-0.5">
+            {!isRail && (
+              <div className="px-3 pb-0.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                Workspace
+              </div>
+            )}
+            {workspaceNavItems.map((item) => renderNavButton(item, isRail, navPillId))}
+          </div>
+
+          <div className="space-y-0.5">
+            {!isRail && (
+              <div className="px-3 pb-0.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                Group &amp; Ledger
+              </div>
+            )}
+            {isRail && (
+              <div className="mx-2 my-1 border-t border-slate-900/[0.06] dark:border-white/[0.08]" />
+            )}
+            {groupNavItems.map((item) => renderNavButton(item, isRail, navPillId))}
+          </div>
+        </nav>
+
+        {/* Account & Utility Footer */}
+        <div
+          className={`${
+            isRail ? 'p-2 flex flex-col items-center gap-1.5' : 'p-2.5 space-y-1.5'
+          } border-t border-slate-900/[0.06] dark:border-white/[0.08]`}
+        >
+          {!isRail ? (
+            <>
+              <PWAInstallButton variant="sidebar" onActionComplete={onCloseMobile} />
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseMobile();
+                    onOpenAccountSettings();
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-full liquid-glass-btn text-xs font-medium text-slate-700 dark:text-slate-200 glass-press whitespace-nowrap"
+                >
+                  <Settings className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                  Settings
+                </button>
+                {onToggleTheme && (
+                  <button
+                    type="button"
+                    onClick={onToggleTheme}
+                    aria-label={isDarkActive ? 'Switch to light mode' : 'Switch to dark mode'}
+                    title={isDarkActive ? 'Switch to light mode' : 'Switch to dark mode'}
+                    className="inline-flex items-center justify-center h-9 w-9 rounded-full liquid-glass-btn text-slate-700 dark:text-slate-200 glass-press shrink-0"
+                  >
+                    {isDarkActive ? (
+                      <Sun className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                    ) : (
+                      <Moon className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+                {user.appLockEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCloseMobile();
+                      onLockNow();
+                    }}
+                    aria-label="Lock App Now"
+                    title="Lock App Now"
+                    className="inline-flex items-center justify-center gap-1 h-9 px-3 rounded-full liquid-glass-btn text-xs font-medium text-slate-700 dark:text-slate-200 glass-press whitespace-nowrap"
+                  >
+                    <Lock className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                    Lock
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseMobile();
+                    onOpenSupport();
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-black/[0.045] dark:hover:bg-white/[0.07] hover:text-slate-900 dark:hover:text-white glass-press whitespace-nowrap"
+                >
+                  <Headphones className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+                  Support
+                </button>
+                {onOpenHelp && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCloseMobile();
+                      onOpenHelp();
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-black/[0.045] dark:hover:bg-white/[0.07] hover:text-slate-900 dark:hover:text-white glass-press whitespace-nowrap"
+                  >
+                    <BookOpen className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+                    Help
+                  </button>
+                )}
+              </div>
+
+              {onOpenLegal && (
+                <div className="flex items-center justify-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCloseMobile();
+                      onOpenLegal('terms');
+                    }}
+                    className="hover:text-slate-900 dark:hover:text-white hover:underline"
+                  >
+                    Terms
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCloseMobile();
+                      onOpenLegal('privacy');
+                    }}
+                    className="hover:text-slate-900 dark:hover:text-white hover:underline"
+                  >
+                    Privacy
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCloseMobile();
+                      onOpenLegal('cookies');
+                    }}
+                    className="hover:text-slate-900 dark:hover:text-white hover:underline"
+                  >
+                    Cookies
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-900/[0.06] dark:border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseMobile();
+                    onOpenAccountSettings();
+                  }}
+                  className="flex items-center gap-2.5 min-w-0 min-h-[44px] text-left rounded-xl px-2 -ml-1 hover:bg-slate-900/[0.045] dark:hover:bg-white/[0.07] transition-colors flex-1"
+                  title="Open Account Settings"
+                >
+                  <UserAvatar name={user.name} photoUrl={user.photoUrl} size="sm" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      {user.name}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {user.email}
+                    </div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  aria-label="Log out"
+                  title="Log out"
+                  className="inline-flex items-center gap-1 h-9 px-3 rounded-full text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-400 hover:bg-rose-500/10 glass-press shrink-0"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Exit</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onOpenAccountSettings}
+                aria-label="Account Settings"
+                title={`Settings (${user.name})`}
+                className="h-10 w-10 rounded-full inline-flex items-center justify-center hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] glass-press"
+              >
+                <UserAvatar name={user.name} photoUrl={user.photoUrl} size="sm" />
+              </button>
+              {user.appLockEnabled && (
+                <button
+                  type="button"
+                  onClick={onLockNow}
+                  aria-label="Lock App Now"
+                  title="Lock App Now"
+                  className="h-9 w-9 rounded-full liquid-glass-btn inline-flex items-center justify-center text-slate-600 dark:text-slate-300 glass-press"
+                >
+                  <Lock className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onLogout}
+                aria-label="Log out"
+                title="Log out"
+                className="h-9 w-9 rounded-full inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 glass-press"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {/* Desktop Collapsible Floating Liquid Glass Island (Strictly >= 1200px) */}
+      <aside
+        data-testid="desktop-sidebar"
+        data-collapsed={collapsed ? 'true' : 'false'}
+        className={`desktop-only shrink-0 h-screen sticky top-0 z-20 transition-[width] duration-200 ease-out ${
+          collapsed ? 'w-[80px] p-2.5 pr-0' : 'w-[276px] p-3 pr-0'
+        }`}
+      >
+        {renderSidebarContent(false)}
+      </aside>
+
+      {/* Mobile & Tablet On-Demand Slide-Over Drawer (< 1200px) */}
+      {mobileOpen && (
+        <div className="below-desktop-only fixed inset-0 z-50">
+          <div
+            className="fixed inset-0 bg-slate-900/35 dark:bg-black/60 backdrop-blur-md animate-modal-backdrop"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <div className="relative w-[300px] max-w-[86vw] h-full z-10 animate-drawer-in">
+            {renderSidebarContent(true)}
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(tripToDelete)}
+        title="Delete Trip"
+        description={
+          tripToDelete
+            ? `Permanently delete "${tripToDelete.name}" along with its ${tripToDelete.members.length} members and ${tripToDelete.expenses.length} expenses?`
+            : ''
+        }
+        confirmLabel="Delete Trip"
+        onCancel={() => setTripToDelete(null)}
+        onConfirm={async () => {
+          if (tripToDelete) {
+            await onDeleteTrip(tripToDelete.id);
+          }
+          setTripToDelete(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(tripToLeave)}
+        title="Leave Shared Trip"
+        description={
+          tripToLeave
+            ? `Remove "${tripToLeave.name}" from your dashboard? Existing expenses and balances will remain intact for the rest of the group.`
+            : ''
+        }
+        confirmLabel="Leave Trip"
+        onCancel={() => setTripToLeave(null)}
+        onConfirm={async () => {
+          if (tripToLeave && onLeaveTrip) {
+            await onLeaveTrip(tripToLeave.id);
+          }
+          setTripToLeave(null);
+        }}
+      />
+    </>
   );
 }
-
-async function signupUser(
-  page: any,
-  baseUrl: string,
-  user: { name: string; email: string; phone: string; password: string },
-  inviteUrl?: string
-) {
-  await page.goto(inviteUrl ?? `${baseUrl}/signup`, { waitUntil: 'networkidle' });
-  const createTab = page.getByRole('button', { name: /create an account|sign up/i }).first();
-  if (await createTab.isVisible().catch(() => false)) {
-    const nameVisible = await page.locator('#auth-name').isVisible().catch(() => false);
-    if (!nameVisible) {
-      await createTab.click();
-    }
-  }
-  await page.locator('#auth-name').waitFor({ state: 'visible', timeout: 15000 });
-  await page.locator('#auth-name').fill(user.name);
-  await page.locator('#auth-email').fill(user.email);
-  await page.locator('#auth-phone').fill(user.phone);
-  await page.locator('#auth-password').fill(user.password);
-  await page.locator('#auth-confirm-password').fill(user.password);
-
-  // Upload tiny 1x1 PNG profile photo
-  const photoInput = page.locator('#auth-photo');
-  if ((await photoInput.count()) > 0) {
-    await photoInput.setInputFiles({
-      name: 'avatar.png',
-      mimeType: 'image/png',
-      buffer: TINY_PNG_BUFFER,
-    });
-  }
-
-  await page.locator('button[type="submit"]').click();
-  // Dismiss optional App Lock prompt if it appears after signup
-  await page.waitForTimeout(800);
-  const skipBtn = page.getByRole('button', { name: /skip|not now|later/i }).first();
-  if (await skipBtn.isVisible().catch(() => false)) {
-    await skipBtn.click();
-  }
-}
-
-async function runE2E() {
-  const pw = loadPlaywrightCore();
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'settletrip-e2e-'));
-  const hasDist = fs.existsSync(path.resolve(process.cwd(), 'dist', 'index.html'));
-
-  const prevEnv = {
-    NODE_ENV: process.env.NODE_ENV,
-    ALLOW_FILE_STORAGE: process.env.ALLOW_FILE_STORAGE,
-    ALLOW_INSECURE_COOKIES: process.env.ALLOW_INSECURE_COOKIES,
-    DATA_DIR: process.env.DATA_DIR,
-    ADMIN_ID: process.env.ADMIN_ID,
-    ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
-    SESSION_SECRET: process.env.SESSION_SECRET,
-    APP_URL: process.env.APP_URL,
-    SETTLETRIP_QUIET_LOGS: process.env.SETTLETRIP_QUIET_LOGS,
-    DATABASE_URL: process.env.DATABASE_URL,
-  };
-
-  delete process.env.DATABASE_URL;
-  process.env.NODE_ENV = hasDist ? 'production' : 'development';
-  process.env.ALLOW_FILE_STORAGE = 'true';
-  process.env.ALLOW_INSECURE_COOKIES = 'true';
-  process.env.DATA_DIR = tmpDir;
-  process.env.ADMIN_ID = 'admin';
-  process.env.ADMIN_PASSWORD = 'E2eStrongAdminPassword!2026';
-  process.env.APP_URL = 'http://127.0.0.1:3000';
-  process.env.SESSION_SECRET = 'e2e-test-session-secret-0123456789abcdef';
-  process.env.SETTLETRIP_QUIET_LOGS = 'true';
-
-  const app = await createApp({ dataDir: tmpDir, skipVite: hasDist });
-  const server = http.createServer(app);
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const port = (server.address() as AddressInfo).port;
-  const baseUrl = `http://127.0.0.1:${port}`;
-  process.env.APP_URL = baseUrl;
-
-  const browser = await pw.chromium.launch({ headless: true });
-
-  try {
-    // ── Journey 1: Signup → Create Trip → Add Expense → Settle Up → Export ──
-    console.log('E2E [1/4]: Signup -> Create Trip -> Add Expense -> Settle Up -> Export');
-    const aliceCtx = await browser.newContext({
-      viewport: { width: 1440, height: 900 },
-      acceptDownloads: true,
-    });
-    const alicePage = await aliceCtx.newPage();
-    const consoleErrors: string[] = [];
-    alicePage.on('pageerror', (err: Error) => consoleErrors.push(err.message));
-
-    await signupUser(alicePage, baseUrl, {
-      name: 'Alice E2E',
-      email: 'alice.e2e@example.com',
-      phone: '9876500101',
-      password: 'StrongPassword!2026',
-    });
-
-    // Dismiss cookie notice banner if visible
-    const gotItBtn = alicePage.getByRole('button', { name: /got it/i });
-    if (await gotItBtn.isVisible().catch(() => false)) {
-      await gotItBtn.click();
-    }
-
-    // Create Trip
-    const createTripBtn = alicePage.getByRole('button', { name: /create your first trip|new trip/i }).first();
-    await createTripBtn.waitFor({ state: 'visible', timeout: 15000 });
-    await createTripBtn.click();
-
-    await alicePage.locator('#new-trip-name').waitFor({ state: 'visible', timeout: 10000 });
-    await alicePage.locator('#new-trip-name').fill('Alps E2E Trip');
-    await alicePage.locator('#new-trip-dest').fill('Zermatt');
-    await alicePage.getByRole('dialog').getByRole('button', { name: /^create trip$/i }).click();
-    await alicePage.locator('text=Alps E2E Trip >> visible=true').first().waitFor({ state: 'visible', timeout: 10000 });
-
-    // Add two members (Alice & Bob) so there's a real balance to settle
-    await alicePage.getByRole('button', { name: /^members/i }).first().click();
-    await alicePage.getByRole('button', { name: /add member/i }).first().click();
-    await alicePage.locator('#member-name').waitFor({ state: 'visible', timeout: 10000 });
-    await alicePage.locator('#member-name').fill('Alice E2E');
-    await alicePage.locator('#member-phone').fill('9876500101');
-    await alicePage.getByRole('dialog').getByRole('button', { name: /^add member$/i }).click();
-    await alicePage.getByRole('dialog').waitFor({ state: 'hidden', timeout: 10000 });
-
-    await alicePage.getByRole('button', { name: /add member/i }).first().click();
-    await alicePage.locator('#member-name').waitFor({ state: 'visible', timeout: 10000 });
-    await alicePage.locator('#member-name').fill('Bob E2E');
-    await alicePage.locator('#member-phone').fill('9876500102');
-    await alicePage.getByRole('dialog').getByRole('button', { name: /^add member$/i }).click();
-    await alicePage.getByRole('dialog').waitFor({ state: 'hidden', timeout: 10000 });
-    await alicePage.locator('text=Bob E2E >> visible=true').first().waitFor({ state: 'visible', timeout: 10000 });
-
-    // Add Expense ($120 equal split between Alice and Bob -> Bob owes $60)
-    await alicePage.getByRole('button', { name: /add expense/i }).first().click();
-    await alicePage.locator('#expense-desc').waitFor({ state: 'visible', timeout: 10000 });
-    await alicePage.locator('#expense-desc').fill('Mountain Lodge');
-    await alicePage.locator('#expense-amount').fill('120');
-    await alicePage.getByRole('dialog').getByRole('button', { name: /save expense/i }).click();
-    await alicePage.getByRole('button', { name: /^expenses/i }).first().click();
-    await alicePage.locator('text=Mountain Lodge >> visible=true').first().waitFor({ state: 'visible', timeout: 10000 });
-
-    // Settle Up -> Record Payment ($60 Cash)
-    await alicePage.getByRole('button', { name: /settle up/i }).first().click();
-    await alicePage.getByRole('button', { name: /record payment/i }).first().click();
-    const cashTab = alicePage.locator('#record-payment-tab-cash');
-    if (await cashTab.isVisible().catch(() => false)) {
-      await cashTab.click();
-    }
-    const recordConfirm = alicePage.getByRole('dialog').getByRole('button', { name: /mark.*paid|record.*cash|record.*payment|confirm/i }).last();
-    await recordConfirm.waitFor({ state: 'visible', timeout: 10000 });
-    await recordConfirm.click();
-    await alicePage.waitForTimeout(500);
-    const doneBtn = alicePage.getByRole('dialog').getByRole('button', { name: /done|close/i }).first();
-    if (await doneBtn.isVisible().catch(() => false)) {
-      await doneBtn.click();
-    } else {
-      await alicePage.keyboard.press('Escape');
-    }
-    await alicePage.getByRole('dialog').waitFor({ state: 'hidden', timeout: 10000 });
-    await alicePage.getByText(/all trip balances are settled/i).waitFor({ state: 'visible', timeout: 10000 });
-
-    // Export CSV
-    await alicePage.getByRole('button', { name: /export/i }).first().click();
-    const downloadPromise = alicePage.waitForEvent('download', { timeout: 10000 });
-    await alicePage.getByRole('dialog').getByRole('button', { name: /download csv/i }).click();
-    const download = await downloadPromise;
-    assert.match(download.suggestedFilename(), /\.csv$/i);
-    console.log(`  PASS: Journey 1 complete (exported ${download.suggestedFilename()})`);
-
-    // Close Export modal
-    await alicePage.keyboard.press('Escape');
-    await alicePage.waitForTimeout(300);
-
-    // ── Journey 2: Offline Add → Reconnect Sync ──
-    console.log('E2E [2/4]: Offline Add -> Reconnect Sync');
-    await aliceCtx.setOffline(true);
-    await alicePage.waitForTimeout(300);
-
-    await alicePage.getByRole('button', { name: /add expense/i }).first().click();
-    await alicePage.locator('#expense-desc').waitFor({ state: 'visible', timeout: 10000 });
-    await alicePage.locator('#expense-desc').fill('Offline Espresso');
-    await alicePage.locator('#expense-amount').fill('16');
-    await alicePage.getByRole('dialog').getByRole('button', { name: /save expense/i }).click();
-
-    await alicePage.getByRole('button', { name: /^expenses/i }).first().click();
-    await alicePage.locator('text=Offline Espresso >> visible=true').first().waitFor({ state: 'visible', timeout: 10000 });
-    await alicePage.locator('text=/pending sync|offline/i >> visible=true').first().waitFor({ state: 'visible', timeout: 10000 });
-
-    // Reconnect and verify sync persists across reload
-    await aliceCtx.setOffline(false);
-    await alicePage.waitForTimeout(1800);
-    await alicePage.reload({ waitUntil: 'networkidle' });
-    await alicePage.getByRole('button', { name: /^expenses/i }).first().click();
-    await alicePage.locator('text=Offline Espresso >> visible=true').first().waitFor({ state: 'visible', timeout: 15000 });
-    console.log('  PASS: Journey 2 complete (offline expense synced after reconnect)');
-
-    // ── Journey 3: Invite Join ──
-    console.log('E2E [3/4]: Invite Join');
-    await alicePage.locator('button[aria-label="Share trip invite link"]').first().click();
-    const inviteInput = alicePage.locator('#trip-invite-link-input');
-    await inviteInput.waitFor({ state: 'visible', timeout: 10000 });
-    const inviteLinkValue = await inviteInput.inputValue();
-    assert.ok(inviteLinkValue.includes('join='), `Expected invite URL with join=, got ${inviteLinkValue}`);
-    await alicePage.keyboard.press('Escape');
-    await alicePage.getByRole('dialog').waitFor({ state: 'hidden', timeout: 10000 });
-
-    const bobCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    const bobPage = await bobCtx.newPage();
-    await signupUser(
-      bobPage,
-      baseUrl,
-      {
-        name: 'Bob E2E',
-        email: 'bob.e2e@example.com',
-        phone: '9876500102',
-        password: 'StrongPassword!2026',
-      },
-      inviteLinkValue
-    );
-    await bobPage.locator('text=Alps E2E Trip >> visible=true').first().waitFor({ state: 'visible', timeout: 15000 });
-    await bobCtx.close();
-    console.log('  PASS: Journey 3 complete (Bob joined Alps E2E Trip via invite link)');
-
-    // ── Journey 4: App Lock (enable PIN → lock → verify 423 + lock screen → unlock) ──
-    console.log('E2E [4/4]: App Lock');
-    await alicePage.locator('button[aria-label="Account Settings"]').first().click();
-    const appLockTab = alicePage.locator('#settings-desktop-tab-applock');
-    await appLockTab.waitFor({ state: 'visible', timeout: 10000 });
-    await appLockTab.click();
-
-    await alicePage.locator('#settings-applock-new').waitFor({ state: 'visible', timeout: 10000 });
-    await alicePage.locator('#settings-applock-new').fill('2468');
-    await alicePage.locator('#settings-applock-confirm').fill('2468');
-    await alicePage.getByRole('dialog').getByRole('button', { name: /^enable app lock$/i }).click();
-    await alicePage.waitForTimeout(600);
-
-    // Click Lock Now inside settings (or close modal and click Lock App Now)
-    const lockNowBtn = alicePage.getByRole('dialog').getByRole('button', { name: /^lock now$/i }).first();
-    if (await lockNowBtn.isVisible().catch(() => false)) {
-      await lockNowBtn.click();
-    } else {
-      await alicePage.keyboard.press('Escape');
-      await alicePage.locator('button[aria-label="Lock App Now"]').first().click();
-    }
-
-    await alicePage.getByText('App Locked').first().waitFor({
-      state: 'visible',
-      timeout: 10000,
-    });
-
-    // Verify authenticated API returns 423 while locked
-    const lockedStatus = await alicePage.evaluate(async () => {
-      const r = await fetch('/api/trips', { credentials: 'include' });
-      return r.status;
-    });
-    assert.equal(lockedStatus, 423, `Expected /api/trips to return 423 while locked, got ${lockedStatus}`);
-
-    // Unlock via PIN keypad (2-4-6-8)
-    for (const digit of ['2', '4', '6', '8']) {
-      await alicePage.locator(`button[aria-label="Digit ${digit}"]`).click();
-    }
-    await alicePage.getByText('Alps E2E Trip').first().waitFor({ state: 'visible', timeout: 15000 });
-
-    assert.deepEqual(consoleErrors, [], `Unexpected page errors: ${consoleErrors.join('; ')}`);
-    await aliceCtx.close();
-    console.log('  PASS: Journey 4 complete (App Lock enforced 423 and unlocked cleanly)');
-    console.log('ALL 4 E2E JOURNEYS PASSED.');
-  } finally {
-    await browser.close();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    if (app.locals.repo?.close) {
-      await app.locals.repo.close();
-    }
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-    for (const [k, v] of Object.entries(prevEnv)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  }
-}
-
-runE2E().catch((err) => {
-  console.error('E2E suite failed:', err);
-  process.exit(1);
-});
